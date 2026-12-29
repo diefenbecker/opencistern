@@ -66,3 +66,47 @@ String getHostname(int Mode) {
   String hostname = macToHostname(mac);
   return hostname;
 }
+
+//********************************************************
+// Aktuelle Ortszeit. false, solange noch keine NTP-Zeit da ist.
+bool holeZeit(struct tm& zeit) {
+  time_t jetzt = time(nullptr);
+  localtime_r(&jetzt, &zeit);
+  return zeit.tm_year > 120;  // vor 2020 -> noch nicht synchronisiert
+}
+
+//********************************************************
+// Uhrzeit als "HH:MM:SS"
+String zeitText() {
+  struct tm zeit;
+  if (!holeZeit(zeit)) return "--:--:--";
+  char b[10];
+  snprintf(b, sizeof(b), "%02d:%02d:%02d", zeit.tm_hour, zeit.tm_min, zeit.tm_sec);
+  return String(b);
+}
+
+//********************************************************
+// Sonderzeichen für HTML entschärfen
+String htmlEscape(const String& text) {
+  String s = text;
+  s.replace("&", "&amp;");
+  s.replace("<", "&lt;");
+  s.replace(">", "&gt;");
+  s.replace("'", "&#39;");
+  s.replace("\"", "&quot;");
+  return s;
+}
+
+//********************************************************
+// Text aus einem Formularfeld sicher in ein char-Feld kopieren
+void kopiereArg(const char* name, char* ziel, size_t groesse) {
+  if (server.hasArg(name)) {
+    server.arg(name).toCharArray(ziel, groesse);
+  }
+}
+
+//********************************************************
+// Checkbox aus dem Formular: 1 wenn angehakt, sonst 0
+int checkboxArg(const char* name) {
+  return (server.hasArg(name) && server.arg(name) == "on") ? 1 : 0;
+}

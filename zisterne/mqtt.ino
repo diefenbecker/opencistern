@@ -1,6 +1,14 @@
 //**********************************************
 // MQTT
 //**********************************************
+
+// Messwert senden, ungültige Werte (NAN) und leere Topics überspringen
+void mqttWert(PubSubClient& client, const char* name, const char* topic, float wert) {
+  if (isnan(wert) || strlen(topic) == 0) return;
+  bool ok = client.publish(topic, String(wert).c_str(), true);
+  Serial.printf("%s %s: %s\n", name, ok ? "gesendet" : "fehlgeschlagen", String(wert).c_str());
+}
+
 void mqtt_api() {
   currentMillisMQTT = millis();
   if (currentMillisMQTT - startMillisMQTT >= (cfg.data_mqtt_intervall * 1000)) {
@@ -30,22 +38,28 @@ void mqtt_api() {
 
     
     PubSubClient client(cfg.data_mqtt_server, mqtt_port, callback, wifiClient);
+    wifiClient.setTimeout(2000);  // nicht erreichbarer Broker: nach 2 statt 5 s aufgeben
+    client.setSocketTimeout(3);   // Antwort des Brokers: höchstens 3 statt 15 s warten
+    client.setBufferSize(900);   // für die Anmeldung bei Home Assistant (Standard sind 256 Bytes)
     //client.setServer(cfg.data_mqtt_server, 1883);
 
     //if (client.connect((char*) clientName.c_str())) {
     if (client.connect((char*) clientName.c_str(), cfg.data_mqtt_benutzer, cfg.data_mqtt_passwort)) {
       Serial.println("Verbunden zu MQTT-Broker");
+
+      //Bei Home Assistant anmelden (nur wenn fällig)
+      haAnmelden(client);
       
       //Fuellstand senden
       Serial.print("Topic fuer Fuellstand ist: ");
       Serial.println(cfg.data_mqtt_topic);
 
-      int fuellstand_int=(int)(fuellstand+.5);
-      char fuellstand_char[3];
+      // Als String: der alte char[3]-Puffer war für "100" oder negative Werte zu klein
+      String fuellstand_text = String((int)roundf(fuellstand));
       
-      if (client.publish(cfg.data_mqtt_topic, itoa(fuellstand_int,fuellstand_char,10))) {
+      if (client.publish(cfg.data_mqtt_topic, fuellstand_text.c_str(), true)) {
         Serial.print("Publish erfolgreich: ");
-        Serial.println(itoa(fuellstand_int,fuellstand_char,10));
+        Serial.println(fuellstand_text);
       }
       else {
         Serial.println("Publish fehlgeschlagen");
@@ -55,12 +69,11 @@ void mqtt_api() {
       Serial.print("Topic fuer Abstand ist: ");
       Serial.println(cfg.data_mqtt_abstand_topic);
 
-      int abstand_int=(int)(abstand+.5);
-      char abstand_char[3];
+      String abstand_text = String(abstand);
       
-      if (client.publish(cfg.data_mqtt_abstand_topic, itoa(abstand_int,abstand_char,10))) {
+      if (client.publish(cfg.data_mqtt_abstand_topic, abstand_text.c_str(), true)) {
         Serial.print("Publish erfolgreich: ");
-        Serial.println(itoa(abstand_int,abstand_char,10));
+        Serial.println(abstand_text);
       }
       else {
         Serial.println("Publish fehlgeschlagen");
@@ -81,28 +94,11 @@ void mqtt_api() {
 
       //Temperatur senden
       if (cfg.data_temperatur_enable == 1) {
-        Serial.print("Topic fuer Temperatur ist: ");
-        Serial.println(cfg.data_mqtt_temperature_topic);
-        //Temperatur senden
-        if (client.publish(cfg.data_mqtt_temperature_topic, String(temperature).c_str(), true)) {
-          Serial.print("Publish erfolgreich: ");
-          Serial.println(temperature);
-        }
-        else {
-          Serial.println("Publish fehlgeschlagen");
-        }
-  
-        //Luftfeuchtigkeit senden
-        Serial.print("Topic fuer Luftfeuchtigkeit ist: ");
-        Serial.println(cfg.data_mqtt_humidity_topic); //ToDo MCH  
-        if (client.publish(cfg.data_mqtt_humidity_topic, String(humidity).c_str(), true)) {
-          Serial.print("Publish erfolgreich: ");
-          Serial.println(humidity);
-        }
-        else {
-          Serial.println("Publish fehlgeschlagen");
-        }
-      } 
+        mqttWert(client, "Temperatur", cfg.data_mqtt_temperature_topic, temperature);
+        if (tempHatFeuchte()) mqttWert(client, "Luftfeuchtigkeit", cfg.data_mqtt_humidity_topic, humidity);
+        if (tempHatDruck())   mqttWert(client, "Luftdruck", cfg.data_mqtt_pressure_topic, pressure);
+      }
+      client.disconnect();   // Verbindung sauber beenden
     }
     else {
       Serial.println("Verbindung zum MQTT-Broker fehlgeschlagen");

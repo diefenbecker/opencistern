@@ -1,4 +1,21 @@
+//****************************************************
+// Volumen eines liegenden Zylinders (Liter) bei einer
+// bestimmten Wasserhöhe. Alle Maße in cm.
+//****************************************************
+float volumenLiegend(float wasserhoehe) {
+  float radius = 0.5 * cfg.data_zisterne_durchmesser_liegend;
+  float laenge = cfg.data_zisterne_laenge_liegend;
+  if (radius <= 0 || laenge <= 0) return 0;
+  // Wasserhöhe auf 0 .. Durchmesser begrenzen, sonst liefert acos/sqrt NaN
+  wasserhoehe = constrain(wasserhoehe, 0.0f, 2 * radius);
+  float flaeche = radius * radius * acos((radius - wasserhoehe) / radius)
+                - (radius - wasserhoehe) * sqrt(2 * radius * wasserhoehe - wasserhoehe * wasserhoehe);
+  return flaeche * laenge / 1000.0;
+}
+
 void looprechnen() {
+
+  int neuerAbstand = -1;   // -1 = keine gültige Messung
 
   //****************************************************
   // Ultraschallensor auslesen
@@ -9,27 +26,21 @@ void looprechnen() {
     digitalWrite(TRIGGER, HIGH);
     delay(10);
     digitalWrite(TRIGGER, LOW);
-    dauer = pulseIn(ECHO, HIGH);
-    abstand = (dauer / 2) / 29.1;  
+    dauer = pulseIn(ECHO, HIGH, 30000);   // max. 30 ms warten (~5 m)
+    if (dauer > 0) {
+      neuerAbstand = (dauer / 2) / 29.1;
+    }
   }
 
   //****************************************************
   // TOF Sensor VL53L0X
   //****************************************************
   if (cfg.data_zisterne_sensor == 2) {
-    //VL53L0X_RangingMeasurementData_t measure;   
-    //Serial.print("Lese TOF-Sensor... ");
-    //lox.rangingTest(&measure, false); 
-    //if (measure.RangeStatus != 4)
-    //{ 
-      //Serial.print("Abstand (mm): "); Serial.println(measure.RangeMilliMeter);
-    //} else {
-    //  Serial.println(" out of range ");
-    //}
-    //abstand=measure.RangeMilliMeter/10;
-    
-    abstand=l0x_sensor.readRangeSingleMillimeters()/10;
-    
+    if (cfg.data_display_enable == 1) i2cSensorBus();
+    uint16_t mm = l0x_sensor.readRangeSingleMillimeters();
+    if (!l0x_sensor.timeoutOccurred() && mm < 8000) {
+      neuerAbstand = mm / 10;
+    }
     delay(100);
   }
 
@@ -37,46 +48,49 @@ void looprechnen() {
   // TOF Sensor VL53L1X
   //****************************************************
   if (cfg.data_zisterne_sensor == 3) {
+    if (cfg.data_display_enable == 1) i2cSensorBus();
     l1x_sensor.startRanging();
-    //while (!distanceSensor.checkForDataReady())
-    //{
-    //  delay(1);
-    //}
     int distance = l1x_sensor.getDistance();
     l1x_sensor.clearInterrupt();
     l1x_sensor.stopRanging();
-    //Serial.print("Abstand (mm): ");
-    //Serial.print(distance);
-    //Serial.println();
-    abstand=distance/10;
+    if (distance > 0) {
+      neuerAbstand = distance / 10;
+    }
     delay(100);
   }
 
-  //abstand = 100; //nur testweise wenn kein Sensor dran haengt
-  
+  //abstand = 80; //nur testweise wenn kein Sensor dran haengt
+
+  // Fehlmessung: letzten gültigen Wert behalten
+  if (neuerAbstand < 0) {
+    if (DEBUG && cfg.data_zisterne_sensor != 0) Serial.println("Keine gueltige Messung, behalte letzten Wert");
+    return;
+  }
+  abstand = neuerAbstand;
+  if (DEBUG) {
+    Serial.print("Abstand:");
+    Serial.println(abstand);
+  }
+
   //Fuellstand prozentual berechnen
-  fuellstand = abstand;
-  fuellstand = ((fuellstand-cfg.data_abst_sen_boden)/(cfg.data_abst_sen_max-cfg.data_abst_sen_boden))*100;
-  
-  if(DEBUG) {
-    //Serial.print(F("Abstand: "));
-    //Serial.println(abstand);
+  float spanne = cfg.data_abst_sen_max - cfg.data_abst_sen_boden;
+  if (spanne != 0) {
+    fuellstand = ((abstand - cfg.data_abst_sen_boden) / spanne) * 100;
+  } else {
+    fuellstand = 0;
   }
 
   //****************************************************
   //             Volumen berechnen
   //****************************************************
-  
+
   // Volumen für Zylinder
   if (strcmp(cfg.data_zisterne_bauform,"1")==0) {
     volumen=((cfg.data_abst_sen_boden*0.01)-(abstand*0.01))*(0.5*cfg.data_zisterne_durchmesser*0.01)*(0.5*cfg.data_zisterne_durchmesser*0.01)*3.1415*1000;
   }
   // Volumen für liegenden Zylinder
   if (strcmp(cfg.data_zisterne_bauform,"5")==0) {
-    float radius=0.5*cfg.data_zisterne_durchmesser_liegend;
-    float wasserhoehe=(cfg.data_abst_sen_boden)-(abstand);
-    float laenge=cfg.data_zisterne_laenge_liegend;
-    volumen=radius*radius*laenge*(acos((radius-wasserhoehe)/radius)-(radius-wasserhoehe)*(sqrt(2*radius*wasserhoehe-(wasserhoehe*wasserhoehe))/(radius*radius)))/1000;
+    volumen = volumenLiegend(cfg.data_abst_sen_boden - abstand);
   }
   // Volumen Quader berechnen
   if (strcmp(cfg.data_zisterne_bauform,"2")==0) {
@@ -88,25 +102,21 @@ void looprechnen() {
   }
   // Volumen über maximalen Inhalt berechnen
   if (strcmp(cfg.data_zisterne_bauform,"4")==0) {
-    volumen=cfg.data_zisterne_vl*(int)roundf(fuellstand)/100;
+    volumen=cfg.data_zisterne_vl*(int)roundf(constrain(fuellstand, 0.0f, 100.0f))/100;
   }
-  
 
   //****************************************************
   //             Volumen_max berechnen
   //****************************************************
-    
+
   if (strcmp(cfg.data_zisterne_bauform,"1")==0) {
     volumen_max=((cfg.data_abst_sen_boden*0.01)-(cfg.data_abst_sen_max*0.01))*(0.5*cfg.data_zisterne_durchmesser*0.01)*(0.5*cfg.data_zisterne_durchmesser*0.01)*3.1415*1000;
   }
   if (strcmp(cfg.data_zisterne_bauform,"5")==0) {
-    float radius=0.5*cfg.data_zisterne_durchmesser_liegend;
-    float wasserhoehe=(cfg.data_abst_sen_boden)-(cfg.data_abst_sen_max);
-    float laenge=cfg.data_zisterne_laenge_liegend;    
-    volumen_max=radius*radius*laenge*(acos((radius-wasserhoehe)/radius)-(radius-wasserhoehe)*(sqrt(2*radius*wasserhoehe-wasserhoehe*wasserhoehe)/(radius*radius)))/1000;
-    //fuer den leigenden Zylinder muss der Füllstand anders berechnet werden
+    volumen_max = volumenLiegend(cfg.data_abst_sen_boden - cfg.data_abst_sen_max);
+    //fuer den liegenden Zylinder muss der Füllstand anders berechnet werden
     //wert von oben wird ueberschrieben
-    fuellstand = volumen/volumen_max*100;
+    if (volumen_max > 0) fuellstand = volumen / volumen_max * 100;
   }
   if (strcmp(cfg.data_zisterne_bauform,"2")==0) {
     volumen_max=((cfg.data_abst_sen_boden*0.01)-(cfg.data_abst_sen_max*0.01))*cfg.data_zisterne_x*0.01*cfg.data_zisterne_y*0.01*1000;
@@ -115,10 +125,11 @@ void looprechnen() {
     volumen_max=((cfg.data_abst_sen_boden*0.01)-(cfg.data_abst_sen_max*0.01))*cfg.data_zisterne_fl*0.01*1000;
   }
   if (strcmp(cfg.data_zisterne_bauform,"4")==0) {
-    // volumen_max=((cfg.data_zisterne_vl/100)*1000)-((abstand-cfg.data_abst_sen_max)/((cfg.data_abst_sen_boden-cfg.data_abst_sen_max)/1000));
     volumen_max=cfg.data_zisterne_vl;
   }
-  
-}
 
-  
+  // Werte auf sinnvolle Bereiche begrenzen
+  fuellstand = constrain(fuellstand, 0.0f, 100.0f);
+  if (volumen < 0) volumen = 0;
+  if (volumen_max > 0 && volumen > volumen_max) volumen = volumen_max;
+}

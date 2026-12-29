@@ -9,6 +9,7 @@ void eigene_api() {
     
     startMillisEigen = currentMillisEigen;
     String url = cfg.data_eigenapi_pfad;
+    if (!url.startsWith("/")) url = "/" + url;   // Pfad muss mit / beginnen
     
     //hier die "Variablen" in der URL ersetzen
     url.replace("_abstand", String(abstand));
@@ -35,7 +36,7 @@ void eigene_api() {
     }
     client.print(String("GET ") + url + " HTTP/1.1\r\n" +
                  "Host: " + datahost + "\r\n" + 
-                 "Verbindung: close\r\n\r\n");
+                 "Connection: close\r\n\r\n");
     unsigned long timeout = millis();
     while (client.available() == 0) {
       if (millis() - timeout > 5000) {

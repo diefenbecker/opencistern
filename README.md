@@ -1,133 +1,142 @@
-# zisternenmessung
-Checks the level of your cistern using an ESP8266 with various possible distance sensors (Ultrasound, ToF). 
-There is a selection of different cistern shapes (cylinder, square, horizontal, standing) with calculation of the volume. The measured values are output on a separate website (without Homeautomation central), data can be send via MQTT to your own MQTT broker or via HTTP to an own interface. In addition, it is possible to let prepare the data on www.bubux.de
+# OpenCistern
 
-## Supported distance sensors
+Checks the level of your cistern using an ESP8266 and one of several distance sensors (ultrasonic or laser/ToF). Different cistern shapes (standing or lying cylinder, cuboid, by floor area or by maximum volume) are supported for calculating the volume.
 
-- HC-SR04
-- VL53L0X
-- VL53L1X
+The sensor has its own web page and works without any home automation. It can also send its values via MQTT, with auto-discovery for **Home Assistant**, or via HTTP to your own interface. Optionally, www.bubux.de prepares a graph of the last 30 days.
 
-## Supported temperature (humidity) sensors
+<p>
+  <img src="screenshots/startseite.PNG" alt="Overview page" width="560">
+  <img src="screenshots/mobile.PNG" alt="Overview on a phone in dark mode" width="240">
+</p>
 
-- DHT22-Sensor
+The web interface is in German. The screenshots show sample data.
 
-Planned:
-- BME280
-- DS18B20
+## New in version 1036
 
-## Supported displays
+- New web interface, also for phones and with a dark mode
+- Home Assistant auto-discovery via MQTT
+- DS18B20 and BME280 as additional temperature sensors, air pressure with the BME280
+- Firmware upload in the browser and update search on the server
+- The push button for the display no longer misses short presses
+- Pushover support has been removed
 
-- LCD '1602'
-- LCD '1604, 2004'
-- OLED 'SSD 1106, 1306'
+Existing settings are kept when updating from version 1031.
 
+## Supported hardware
+
+| Type | Models |
+|---|---|
+| Board | NodeMCU, Wemos D1 mini (ESP8266) |
+| Distance sensor | HC-SR04, VL53L0X, VL53L1X |
+| Temperature sensor (optional) | DHT22, DS18B20, BME280 |
+| Display (optional) | LCD 1602, LCD 1604/2004, OLED SSD1306/SH1106 |
+| Other (optional) | push button for the display, relay module |
 
 ## Wiring
 
-![Anschluss](https://github.com/diefenbecker/zisternenmessung/blob/main/wiring.PNG?raw=true)
+![Wiring diagram](wiring.PNG)
 
-The ToF sensors are also connected to D1/D2 as an alternative to the ultrasonic sensor.
-On the picture the pin D4 for the switchable output e.g. for a relay is missing.
-
-## Latest version already compiled
-
-Find here ![Version 1030](https://github.com/diefenbecker/zisternenmessung/blob/main/opencistern_1030.bin?raw=true) a already compiled version tested with NodeMCU and Wemos D1 mini
-
-## Start-Up
-
-Once the firmware has been flashed to the NodeMCU and everything is correctly wired, the sensor can be commissioned.
-
-The sensor tries to connect to a configured WLAN. If this does not work (which is the case during the first start-up), the sensor creates a WLAN access point with the name "WLAN cistern" which should be found in the smartphone, for example. Connect to this WLAN.
-
-Now call up the address http://192.168.4.1 in the browser of the connected device. This address is usually also displayed and linked in the connection settings of the connected WLAN. The configuration page of the sensor now opens.
-
-Enter the SSID and the password of the home WLAN and click on "Save configuration". The other settings (cistern form, etc.) can be made later.
-
-The sensor then restarts and attempts to connect to the home WLAN. If this was successful, the access point is no longer accessible and the sensor should have been assigned an IP address in the network. This can be looked up in the router (e.g. in the Friztbox under "Home network -> Network").
-
-If the "WLAN cistern" access point is still visible, the connection to the home WLAN was not successful. Then carry out the above steps again.
-
-
-## More information
-
-More information about installation etc. can be found on http://blog.bubux.de/fuellstandmessung-der-zisterne-mittels-esp8266-nodemcu-und-ultraschallsensor/. There are several articles that deal with the topic.
-
-
-## Use own api
-
-The measured data can be sent to your own interface via http post. A configurable URL is called and the values for the distance and the level in the variables are _abstand and _fuellstand transferred. Example: http://server:port/path_to_own_api?abs=_abstand&hoehe=_fuellstand
-
-## Use bubux api
-
-With the WebAPI, the data (level, MAC address, local IP and firmware version) is sent to www.bubux.de where a graphical evaluation of the cistern level of the last 30 days is prepared. This evaluation can be accessed via a link in the web interface of the respective sensor. No central home automation is necessary here.
-
-![Statistik](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/stats.PNG?raw=true)
-
-## JSON
-  
-With /json behind the URL of the sensor, the measured values can be queried via JSON. For example, 192.168.178.49/json.
-
-![JSON example](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/json.PNG?raw=true)
-  
-## Use MQTT
-
-Send the measured data to an MQTT broker
-
-![MQTT Konfig](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/mqtt.PNG?raw=true)
-
-
-## Switchable output
-
-The software supports a switchable output to D4 depending on a configurable minimum and maximum level
-
-![Relausausgang](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/relais.PNG?raw=true)
-
-## Used libraries
-
-- ESP8266WiFi.h
-- ESP8266mDNS.h
-- ESP8266WebServer.h
-- ESP8266HTTPClient.h
-- ESP8266httpUpdate.h
-- Ticker.h
-- EEPROM.h
-- Wire.h
-
-All libraries listed above are included in the ESP8266 core (https://github.com/esp8266/Arduino) . Currently it is mandatory to use version 2.4.7! This is done e.g. in the Borad-Manager of the Arduino IDE.
-
-- LiquidCrystal_I2C.h (https://github.com/bitbank2/BitBang_I2C, https://github.com/fdebrabander/Arduino-LiquidCrystal-I2C-library)
-- ss_oled.h (https://github.com/bitbank2/ss_oled)
-- PubSubClient.h (https://pubsubclient.knolleary.net/)
-- NTPClient.h (https://github.com/arduino-libraries/NTPClient)
-- WiFiUdp.h
-- SimpleTimer.h (https://github.com/kiryanenko/SimpleTimer)
-- Pushover.h (https://github.com/ArduinoHannover/Pushover)
-- myTypes.h
-- DHT.h (https://github.com/adafruit/DHT-sensor-library)
-- VL53L0X.h (https://github.com/pololu/vl53l0x-arduino)
-- SparkFun_VL53L1X.h (https://github.com/sparkfun/SparkFun_VL53L1X_Arduino_Library)
-
-## Donation
-
-To support this project, feel free to make a small donation. The donations go to the foundation "Bärenherz" in Wiesbaden (https://www.baerenherz.de/de/)
-
-[![](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://www.paypal.com/donate/?hosted_button_id=2GUA7DMLQRAUY)
+- **HC-SR04:** its ECHO pin delivers 5 V, but the ESP8266 tolerates only 3.3 V. Use the voltage divider shown.
+- **BME280 with HC-SR04:** connect the BME280 to D6/D7, because the HC-SR04 uses D1/D2.
+- **LCD on 5 V:** its I²C adapter pulls the bus up to 5 V, hence the level shifter.
+- **Push button:** do not hold it while powering on, otherwise the ESP8266 will not start.
+- **Relay:** the module must switch on a HIGH signal. Have mains voltage connected by a qualified electrician.
 
 ## Installation
 
-Since the installation is individual depending on the cistern, I won't say much about it. I will only say that I packed the sensor into a surface-mounted box from the DIY store and "potted" it with hot glue. Resin would probably have been better, but the sensor works perfectly so far. The sensor hangs downwards on a board in the cistern. The NodeMCU is connected to a cable about 6m long and is housed in a small storage room.
+1. In the Arduino IDE, install the ESP8266 core and the libraries listed below.
+2. Open `zisterne/zisterne.ino`, select your board and upload.
 
-![Einbau1](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/einbau1.PNG?raw=true)
-![Einbau2](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/einbau2.PNG?raw=true)
-![EInbau3](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/einbau3.PNG?raw=true)
+An older precompiled version, [1030](opencistern_1030.bin), is still available. It has the old web interface and none of the new features.
 
-## Some screenshots of the webinterface with it´s configuration page
+## Start-up
 
-![Startpage](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/startseite.PNG?raw=true)
+1. If the sensor cannot connect to a Wi-Fi network, as on the first start, it opens the access point **WLAN-OpenCistern**. Connect to it with your phone.
+2. Open http://192.168.4.1 in the browser. The configuration page appears.
+3. Enter the name and password of your home Wi-Fi and save. The other settings can be made later.
+4. The sensor restarts and connects to your home Wi-Fi. You can find its IP address in your router.
 
-![Configuration page (1)](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/konfig1.PNG?raw=true)
+If the access point is still visible, the connection failed. Repeat the steps above.
 
-![Configuration page (2)](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/konfig2.PNG?raw=true)
+The web page has no login, so keep the device on your home network and do not expose it to the internet.
 
-![Configuration page (3)](https://github.com/diefenbecker/zisternenmessung/blob/main/screenshots/konfig3.PNG?raw=true)
+## Configuration
+
+![Distance sensor](screenshots/konfig1.PNG)
+
+![Cistern shape](screenshots/konfig2.PNG)
+
+![Temperature sensor](screenshots/konfig3.PNG)
+
+## MQTT and Home Assistant
+
+![MQTT configuration](screenshots/mqtt.PNG)
+
+With *In Home Assistant automatisch anlegen* switched on (default), the sensor appears in Home Assistant by itself. The MQTT integration must be set up there with the same broker. Every value that has a topic is created.
+
+## Updates
+
+A new firmware file can be uploaded on the configuration page. Optionally, the sensor checks www.bubux.de every hour and **installs newer versions automatically**. This is off by default.
+
+## JSON
+
+The values are also available as JSON under `/json`, for example http://192.168.178.50/json:
+
+```json
+{"Sensor":"OpenCistern","IP":"192.168.178.50","Fuellstand":"72.40","Abstand":"69","Liter":"3396.00","Temperatur":"8.30","Luftfeuchtigkeit":"81.00","Luftdruck":"1016.40","Relaisausgang":"0"}
+```
+
+## Own API
+
+The sensor can call a URL of your own at regular intervals. The placeholders `_abstand` and `_fuellstand` are replaced by the distance and the level, for example:
+
+`http://server:port/path_to_own_api?abs=_abstand&hoehe=_fuellstand`
+
+## bubux API
+
+With the Web-API switched on, the level, MAC address, local IP and firmware version are sent to www.bubux.de, where a graph of the last 30 days is prepared. The web page of the sensor links to it. No home automation is necessary.
+
+![Statistics](screenshots/stats.PNG)
+
+## Switchable output
+
+Output D4 can be switched depending on a configurable minimum and maximum level, for example to control a pump via a relay.
+
+![Relay output](screenshots/relais.PNG)
+
+## Libraries
+
+- [ESP8266 core for Arduino](https://github.com/esp8266/Arduino) (built with 3.1.2)
+- [Arduino-LiquidCrystal-I2C-library](https://github.com/fdebrabander/Arduino-LiquidCrystal-I2C-library)
+- [ss_oled](https://github.com/bitbank2/ss_oled) and [BitBang_I2C](https://github.com/bitbank2/BitBang_I2C)
+- [PubSubClient](https://pubsubclient.knolleary.net/)
+- [SimpleTimer](https://github.com/kiryanenko/SimpleTimer)
+- [DHT sensor library](https://github.com/adafruit/DHT-sensor-library)
+- [OneWire](https://github.com/PaulStoffregen/OneWire) and [DallasTemperature](https://github.com/milesburton/Arduino-Temperature-Control-Library)
+- [Adafruit BME280 Library](https://github.com/adafruit/Adafruit_BME280_Library), with Adafruit BusIO and Adafruit Unified Sensor
+- [VL53L0X](https://github.com/pololu/vl53l0x-arduino) (Pololu)
+- [SparkFun VL53L1X](https://github.com/sparkfun/SparkFun_VL53L1X_Arduino_Library)
+
+All libraries are required, even if you use only some of the sensors.
+
+## Mounting
+
+Since the installation depends on the cistern, I won't say much about it. I packed the sensor into a surface-mounted box from the DIY store and "potted" it with hot glue. Resin would probably have been better, but the sensor has worked perfectly so far. It hangs downwards on a board in the cistern. The NodeMCU is connected with a cable about 6 m long and is housed in a small storage room.
+
+![Mounting 1](screenshots/einbau1.PNG)
+![Mounting 2](screenshots/einbau2.PNG)
+![Mounting 3](screenshots/einbau3.PNG)
+
+## More information
+
+Several articles about the project (in German) can be found on [blog.bubux.de](http://blog.bubux.de/fuellstandmessung-der-zisterne-mittels-esp8266-nodemcu-und-ultraschallsensor/).
+
+## Donation
+
+To support this project, feel free to make a small donation. The donations go to the foundation "Bärenherz" in Wiesbaden (https://www.baerenherz.de/de/).
+
+[![Donate](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://www.paypal.com/donate/?hosted_button_id=2GUA7DMLQRAUY)
+
+## License
+
+[GPL-3.0](LICENSE.md)

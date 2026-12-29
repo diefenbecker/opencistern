@@ -62,11 +62,9 @@ typedef struct {
   //NTP
   char data_ntp_server[50];
 
-  //Pushover
-  int data_pushover_check;
-  char data_pushover_apptoken[32];
-  char data_pushover_usertoken[32];
-  int data_pushover_zeit;
+  //frei (72 Bytes, frueher Pushover). Nicht entfernen, sonst verschieben
+  //sich alle folgenden Werte im EEPROM!
+  int frei_1[18];
 
   //weitere Zisternenformen
   int data_zisterne_durchmesser_liegend;
@@ -114,6 +112,12 @@ typedef struct {
   char data_mail_benutzer[31];
   char data_mail_passwort[31];
   int data_mail_zeit;
+
+  //Home Assistant (MQTT Discovery): 1 = aus, alles andere = an
+  int data_ha_aus;
+
+  //Luftdruck (nur BME280)
+  char data_mqtt_pressure_topic[51];
   
 } configData_t;
 

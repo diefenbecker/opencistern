@@ -1,7 +1,6 @@
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
 #include <ESP8266WebServer.h>
-#include <WiFiClient.h>
 #include <Ticker.h>
 #include <EEPROM.h>
 #include <ESP8266HTTPClient.h>
@@ -10,27 +9,25 @@
 #include <ss_oled.h>             //für OLED
 #include <Wire.h>
 #include <PubSubClient.h>
-#include <NTPClient.h>
 #include <WiFiUdp.h>
 #include <SimpleTimer.h>
-#include <Pushover.h>
-//#include <sendemail.h>
 #include "myTypes.h"
 #include "DHT.h"
-//#include "Adafruit_VL53L0X.h"
+#include <OneWire.h>
+#include <DallasTemperature.h>    //für DS18B20
+#include <Adafruit_BME280.h>      //für BME280
 #include <VL53L0X.h>              //Pololu-Lib
 #include "SparkFun_VL53L1X.h"
+#include <time.h>
+#include "web_style.h"
 
-extern "C" {
-  #include "user_interface.h"
-}
 
 //********************************************************
 // Die Sensoren
 //********************************************************
 //HC-SR04
-#define TRIGGER   4
-#define ECHO      5
+#define TRIGGER   4 //D2
+#define ECHO      5 //D1
 #define MAX_DIST  300
 
 //VL53L0X
@@ -57,13 +54,16 @@ unsigned long startMillisAbstand;
 //*********************
 // Temperatursensor
 //*********************
-#define DHTPIN  14 //D5
+#define DHTPIN  14 //D5 (auch für den DS18B20)
 #define DHTTYPE DHT22
 DHT dht(DHTPIN, DHTTYPE); 
-float humidity;
-float temperature;
+OneWire oneWire(DHTPIN);
+DallasTemperature ds18b20(&oneWire);
+Adafruit_BME280 bme;
+float humidity = NAN;
+float temperature = NAN;
+float pressure = NAN;           //Luftdruck in hPa, nur BME280
 unsigned long startMillisTemp;
-unsigned long currentMillisTemp;
 
 
 //********************************************************
@@ -78,10 +78,15 @@ SSOLED ssoled;                                   // benoetigt fuer OLED
 //Taster fuer Display
 //int sensor = 14; // D5 VCC Sensor
 int taster = 15; // D8 für Taster
-int tasterstatus = 0;
-int previousMicros = 0;
-int displayMicros = 0;
+unsigned long previousMicros = 0;   // Zeitpunkt, ab dem das Display an ist
+unsigned long displayMicros = 0;    // letzter Display-Refresh
 int backlstatus = 0;
+
+// I2C-Pins: Sensoren (VL53L0X/VL53L1X) an D1/D2, Displays an D6/D7
+#define I2C_SENSOR_SDA   4   // D2
+#define I2C_SENSOR_SCL   5   // D1
+#define I2C_DISPLAY_SDA 12   // D6
+#define I2C_DISPLAY_SCL 13   // D7
 
 //********************************************************
 // Relais an D4
@@ -93,7 +98,7 @@ unsigned long currentMillisRelais;
 //********************************************************
 // Relais an D3
 //********************************************************
-const int relais2PIN = 2;  //D3
+const int relais2PIN = 0;  //D3 (GPIO0) - noch nicht genutzt
 unsigned long startMillisRelais2;
 unsigned long currentMillisRelais2;
 
@@ -111,12 +116,22 @@ int eigenapi_anz_aufrufe = 0;
 int webapi_anz_aufrufe = 0;
 
 //********************************************************
-// OTA-Variablen
+// OTA: Update-Suche auf dem Server
+// Das Gerät schaut stündlich, ob es eine Datei mit höherer
+// Version gibt, z.B. .../ota/zisterne/zisterne_1037.bin
 //********************************************************
-const char* fw_url = "http://www.bubux.de/heimautomatisierung/ota/zisterne/";
-int ota_zeit = 3600;
-unsigned long startMillisOta;
-unsigned long currentMillisOta;
+const char* OTA_ORDNER = "http://www.bubux.de/heimautomatisierung/ota/zisterne/";
+const char* OTA_NAME   = "zisterne_";             // Dateiname = OTA_NAME + Version + ".bin"
+const int   OTA_SPRUNG = 10;                      // so viele Versionen weiter wird gesucht
+const unsigned long OTA_INTERVALL = 3600000UL;    // stündlich
+const unsigned long OTA_ERSTER    = 60000UL;      // erste Suche 1 Minute nach dem Start
+String otaStatus = "noch nicht gesucht";
+unsigned long otaLetzteSuche = 0;
+bool otaErsteSuche = true;
+
+// Neustart nach kurzer Wartezeit (damit die Antwortseite noch rausgeht)
+bool neustartAngefordert = false;
+unsigned long neustartAb = 0;
 
 //********************************************************
 // MQTT
@@ -135,13 +150,10 @@ unsigned long startMillisWeb;
 unsigned long currentMillisWeb;
 
 //********************************************************
-// Zeit per NTP holen
+// Zeit per NTP (mit automatischer Sommer-/Winterzeit)
 //********************************************************
-WiFiUDP ntpUDP;
-unsigned long currentMillisNTP;
-unsigned long startMillisNTP;
-const long utcOffsetInSeconds = 7200;
-NTPClient timeClient(ntpUDP, "pool.ntp.org", utcOffsetInSeconds);
+#define MY_TZ "CET-1CEST,M3.5.0/02,M10.5.0/03"
+const char* ntpServerStandard = "pool.ntp.org";
 
 //********************************************************
 // Display refresh
@@ -152,9 +164,9 @@ unsigned long currentMillisDisplay;
 //********************************************************
 // Grundsätzliche Einstellungen
 //********************************************************
-const int fw_version = 1031;
-String anwendungsname = "Zisternenf&uuml;llstand";
-String apSSID = "WLAN-Zisterne";
+const int fw_version = 1036;          // bei jeder neuen Version erhöhen!
+String anwendungsname = "OpenCistern";
+String apSSID = "WLAN-OpenCistern";
 const int cfgStart = 0;
 const int setupTimeOutLimit = 300;        // Zeit die AP bestehen bleibt. War mal 600, jetzt nur noch 5 Minuten
 
@@ -184,7 +196,6 @@ uint32_t freeheap = system_get_free_heap_size();
 
 
 //Fuer die taegliche Ausfuehrung
-bool gesendet_pushover = false;
 bool gesendet_mail = false;
 
 //********************************************************
@@ -200,7 +211,7 @@ void setup() {
   //Lade Konfiguration aus EEPROM
   ladekonfig();
 
-  if (cfg.data_sensorname!="") {
+  if (strlen(cfg.data_sensorname) > 0) {
     Serial.print("Anwendungsname setzen: ");
     anwendungsname = cfg.data_sensorname;
     Serial.println(anwendungsname);
@@ -217,7 +228,6 @@ void setup() {
     Serial.println("HC-SR04 ausgewaehlt");
     pinMode(TRIGGER, OUTPUT);
     pinMode(ECHO, INPUT);
-    pinMode(taster, INPUT);
     //pinMode(sensor, OUTPUT);    
   }
   //VL53L0X
@@ -280,10 +290,8 @@ void setup() {
   //auch Intervall zum Refresh von Display und NTP
   startMillisEigen = millis();
   startMillisWeb = millis();
-  startMillisOta = millis();
   startMillisMQTT = millis();
   startMillisDisplay = millis();
-  startMillisNTP = millis();
   startMillisTemp = millis();
   startMillisAbstand = millis();
 
@@ -296,30 +304,23 @@ void setup() {
   //Starte WLAN-Verbindung
   starteWLAN();
 
-  //NTP
-  //NTPClient timeClient(ntpUDP, "pool.ntp.org", utcOffsetInSeconds);
-  timeClient.begin();   //Timer starten
-  timeClient.update();  //Zeit mit NTP updaten
-  if (DEBUG) Serial.println("Initialales NTP-Update erfolgt");
+  //NTP (aktualisiert sich danach selbstständig im Hintergrund)
+  configTime(MY_TZ, (strlen(cfg.data_ntp_server) > 0) ? cfg.data_ntp_server : ntpServerStandard);
+  if (DEBUG) Serial.println("NTP gestartet");
 
-  //Starte Display
-  if ((cfg.data_display == 1) || (cfg.data_display == 2)){
-    if (DEBUG) Serial.println("Initialisiere LCD Display");
-    ladeLCDdisplay();
+  //Starte Display (nur wenn aktiviert)
+  if (cfg.data_display_enable == 1) {
+    if ((cfg.data_display == 1) || (cfg.data_display == 2)){
+      if (DEBUG) Serial.println("Initialisiere LCD Display");
+      ladeLCDdisplay();
+    }
+    if (cfg.data_display == 3) {
+      if (DEBUG) Serial.println("Initialisiere OLED Display");
+      ladeOLEDdisplay();
+    }
+    i2cSensorBus();   // I2C wieder auf die Sensor-Pins
+    tasterStart();    // Taster fürs Display, wird per Interrupt überwacht
   }
-  if (cfg.data_display == 3) {
-    if (DEBUG) Serial.println("Initialisiere OLED Display");
-    ladeOLEDdisplay();
-  }
-
-  //Starte Temperaturmessung
-  dht.begin();
-  //einmal initial messen
-  humidity = dht.readHumidity();
-  Serial.println(humidity);
-  // Lese Temperatur
-  temperature = dht.readTemperature();
-  Serial.println(temperature);
 
   //Ausgang D4
   pinMode(relaisPIN, OUTPUT);
@@ -351,39 +352,16 @@ void loop() {
   //********************
   //Sensordaten auslesen
   //********************
-  //alle 2 Sekunden Abstand messen
+  //alle 60 Sekunden Abstand messen
   currentMillisAbstand = millis();    
-  if (currentMillisAbstand - startMillisAbstand >= 2000) {    
+  if (currentMillisAbstand - startMillisAbstand >= 60000) {    
     startMillisAbstand = currentMillisAbstand;
     looprechnen();
   }
 
-  //Temperatursensor
-  if (cfg.data_temperatur_enable == 1) {
+  //Temperatursensor (temperatur.ino)
+  temperaturLoop();
 
-    //alle 60 Sekunden Temperatur messen
-    currentMillisTemp = millis();    
-    if (currentMillisTemp - startMillisTemp >= 60000) {    
-      startMillisTemp = currentMillisTemp;
-      Serial.println("Temperaturmessung");
-   
-      //DHT Sensor
-      if (cfg.data_temperatur == 1) {
-        // Lese Luftfeuchte
-        humidity = dht.readHumidity();
-        Serial.println(humidity);
-        // Lese Temperatur
-        temperature = dht.readTemperature();
-        Serial.println(temperature);
-      }
-  
-      //BME Sensor
-      if (cfg.data_temperatur == 2) {
-        //noch nix zu tun
-      }
-    }
-  }
-  
   //*****************************
   //Daten an eigene API übergeben
   //*****************************
@@ -431,7 +409,12 @@ void loop() {
   //OTA-Update prüfen
   //**************************
   if (cfg.data_ota_check == 1) {
-    checkForUpdates();
+    otaLoop();
+  }
+  if (neustartAngefordert && (long)(millis() - neustartAb) >= 0) {
+    Serial.println("Neustart ...");
+    delay(100);
+    system_restart();
   }
 
   //**************************
@@ -454,53 +437,12 @@ void loop() {
   //******************
   if (WiFi.status() == WL_CONNECTED || webtypeGlob == 1) {
     server.handleClient();
+    MDNS.update();
     delay(10);
   } else {
     if (DEBUG) Serial.println("WLAN nicht verbunden");
     delay(1000);
     starteWLAN();
   }
-
-  //******************
-  //NTP
-  //******************
-  currentMillisNTP = millis();
-  //Alle 30 Minuten refreshen
-  if (currentMillisNTP - startMillisNTP >= (1800 * 1000)) {
-    startMillisNTP = currentMillisNTP;
-    timeClient.update();
-    if (DEBUG) Serial.println("NTP-Update erfolgt");
-  }
-
-  //********************************************
-  //Taegliche Ausfuehrung zur gewaehlten Uhrzeit
-  //********************************************
-  if (cfg.data_pushover_check == 1) {
-    if (timeClient.getHours() == cfg.data_pushover_zeit && gesendet_pushover==false) {
-      Pushover pushover = Pushover(cfg.data_pushover_apptoken,cfg.data_pushover_usertoken, UNSAFE);
-      pushover.setTitle("Zisterne");
-      pushover.setMessage("Füllstand um " +(timeClient.getFormattedTime()) + " Uhr " + String(fuellstand) + "%25");
-      if (DEBUG) Serial.println("Pushover-Nachricht gesendet");
-      Serial.println(pushover.send());
-      delay(300);
-      gesendet_pushover=true;
-    }
-    if (timeClient.getHours() != cfg.data_pushover_zeit) {
-      gesendet_pushover=false;
-    }
-  }
-
-//  if (cfg.data_mail_check == 1) {
-//    if (timeClient.getFormattedTime().substring(0,2) == (String)cfg.data_mail_zeit && gesendet_mail==false) {
-//      //Testweise
-//      SendEmail e("mailserver", 587, "benutzer", "passwort", 5000, true);
-//      e.send("", "", "Zisterne", "Testmail von der Zisterne"); 
-//      gesendet_mail=true;
-//    }
-//  
-//    if (timeClient.getFormattedTime().substring(0,2) != (String)cfg.data_mail_zeit) {
-//      gesendet_mail=false;
-//    }
-//  }
 
 }

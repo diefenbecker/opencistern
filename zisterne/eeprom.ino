@@ -37,6 +37,15 @@ void ladekonfig() {
   // Alte Pushover-Daten (Tokens) verwerfen, beim nächsten Speichern sind sie auch im EEPROM weg
   memset(cfg.frei_1, 0, sizeof(cfg.frei_1));
 
+  // Neue Felder: unbeschriebene oder unsinnige Werte durch Vorgaben ersetzen
+  if (cfg.data_druck_mv_leer < 0 || cfg.data_druck_mv_voll > 6000 || cfg.data_druck_mv_voll <= cfg.data_druck_mv_leer
+      || cfg.data_druck_cm < 1 || cfg.data_druck_cm > 5000) {
+    cfg.data_druck_mv_leer = 0;
+    cfg.data_druck_mv_voll = 5000;
+    cfg.data_druck_cm = 500;
+  }
+  if (cfg.data_hoehe_nn < 0 || cfg.data_hoehe_nn > 5000) cfg.data_hoehe_nn = 0;
+
   // NTP-Server war bisher nicht einstellbar: nur gültige Namen übernehmen
   for (size_t i = 0; i < strlen(cfg.data_ntp_server); i++) {
     char c = cfg.data_ntp_server[i];

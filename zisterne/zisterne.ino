@@ -16,6 +16,7 @@
 #include <OneWire.h>
 #include <DallasTemperature.h>    //für DS18B20
 #include <Adafruit_BME280.h>      //für BME280
+#include <Adafruit_BMP280.h>      //für BMP280
 #include <VL53L0X.h>              //Pololu-Lib
 #include "SparkFun_VL53L1X.h"
 #include <time.h>
@@ -60,9 +61,10 @@ DHT dht(DHTPIN, DHTTYPE);
 OneWire oneWire(DHTPIN);
 DallasTemperature ds18b20(&oneWire);
 Adafruit_BME280 bme;
+Adafruit_BMP280 bmp;
 float humidity = NAN;
 float temperature = NAN;
-float pressure = NAN;           //Luftdruck in hPa, nur BME280
+float pressure = NAN;           //Luftdruck in hPa, nur BME280/BMP280
 unsigned long startMillisTemp;
 
 
@@ -118,7 +120,7 @@ int webapi_anz_aufrufe = 0;
 //********************************************************
 // OTA: Update-Suche auf dem Server
 // Das Gerät schaut stündlich, ob es eine Datei mit höherer
-// Version gibt, z.B. .../ota/zisterne/zisterne_1037.bin
+// Version gibt, z.B. .../ota/zisterne/zisterne_1038.bin
 //********************************************************
 const char* OTA_ORDNER = "http://www.bubux.de/heimautomatisierung/ota/zisterne/";
 const char* OTA_NAME   = "zisterne_";             // Dateiname = OTA_NAME + Version + ".bin"
@@ -164,7 +166,7 @@ unsigned long currentMillisDisplay;
 //********************************************************
 // Grundsätzliche Einstellungen
 //********************************************************
-const int fw_version = 1036;          // bei jeder neuen Version erhöhen!
+const int fw_version = 1037;          // bei jeder neuen Version erhöhen!
 String anwendungsname = "OpenCistern";
 String apSSID = "WLAN-OpenCistern";
 const int cfgStart = 0;

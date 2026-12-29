@@ -3,6 +3,7 @@
 //   1 = DHT22    an D5 (GPIO 14)
 //   2 = BME280   per I2C, an D1/D2 oder D6/D7 (wird gesucht)
 //   3 = DS18B20  an D5 (GPIO 14)
+//   4 = BMP280   wie BME280, aber ohne Luftfeuchte
 // Gemessen wird alle 60 Sekunden. Ohne gültige Messung sind
 // temperature, humidity und pressure NAN.
 //********************************************************
@@ -20,15 +21,22 @@ unsigned long dsStart = 0;
 
 // Diese Sensoren liefern auch Feuchte bzw. Druck
 bool tempHatFeuchte() { return cfg.data_temperatur == 1 || cfg.data_temperatur == 2; }
-bool tempHatDruck()   { return cfg.data_temperatur == 2; }
+bool tempHatDruck()   { return cfg.data_temperatur == 2 || cfg.data_temperatur == 4; }
+
+// Gemessenen Luftdruck (hPa) auf Meereshöhe umrechnen, wie im Wetterbericht.
+// Ohne eingestellte Höhe bleibt der gemessene Wert.
+float druckMeereshoehe(float hPa) {
+  return cfg.data_hoehe_nn > 0 ? hPa / powf(1 - cfg.data_hoehe_nn / 44330.0F, 5.255F) : hPa;
+}
 
 String temperaturSensorName() {
   if (cfg.data_temperatur_enable != 1) return "keiner";
   if (cfg.data_temperatur == 1) return "DHT22 an D5";
-  if (cfg.data_temperatur == 2) {
-    if (bmeBus == BME_BUS_SENSOR)  return "BME280 an D1/D2";
-    if (bmeBus == BME_BUS_DISPLAY) return "BME280 an D6/D7";
-    return "BME280 nicht gefunden";
+  if (cfg.data_temperatur == 2 || cfg.data_temperatur == 4) {
+    String s = (cfg.data_temperatur == 2) ? "BME280" : "BMP280";
+    if (bmeBus == BME_BUS_SENSOR)  return s + " an D1/D2";
+    if (bmeBus == BME_BUS_DISPLAY) return s + " an D6/D7";
+    return s + " nicht gefunden";
   }
   if (cfg.data_temperatur == 3) return isnan(temperature) ? "DS18B20 an D5, keine Messung" : "DS18B20 an D5";
   return "nicht ausgew&auml;hlt";
@@ -39,23 +47,33 @@ void bmeWaehleBus(int bus) {
   else i2cSensorBus();
 }
 
-// BME280 auf beiden Bussen und Adressen suchen. Mit dem HC-SR04 sind
+// Auf dem gerade gewählten Bus nach dem eingestellten Sensor suchen.
+// Einzelmessung einmal pro Minute, so erwärmt sich der Sensor nicht selbst.
+bool bmeStarten() {
+  if (cfg.data_temperatur == 4) {
+    if (!bmp.begin(0x76) && !bmp.begin(0x77)) return false;
+    bmp.setSampling(Adafruit_BMP280::MODE_FORCED, Adafruit_BMP280::SAMPLING_X1,
+                    Adafruit_BMP280::SAMPLING_X1, Adafruit_BMP280::FILTER_OFF);
+    return true;
+  }
+  if (!bme.begin(0x76, &Wire) && !bme.begin(0x77, &Wire)) return false;
+  bme.setSampling(Adafruit_BME280::MODE_FORCED, Adafruit_BME280::SAMPLING_X1,
+                  Adafruit_BME280::SAMPLING_X1, Adafruit_BME280::SAMPLING_X1,
+                  Adafruit_BME280::FILTER_OFF);
+  return true;
+}
+
+// BME280/BMP280 auf beiden Bussen und Adressen suchen. Mit dem HC-SR04 sind
 // D1/D2 belegt, dann kommt nur D6/D7 in Frage.
 void bmeSuchen() {
   bmeBus = BME_BUS_KEINER;
   for (int bus = BME_BUS_SENSOR; bus <= BME_BUS_DISPLAY && bmeBus == BME_BUS_KEINER; bus++) {
     if (bus == BME_BUS_SENSOR && cfg.data_zisterne_sensor == 1) continue;
     bmeWaehleBus(bus);
-    if (bme.begin(0x76, &Wire) || bme.begin(0x77, &Wire)) {
-      bmeBus = bus;
-      // Einzelmessung einmal pro Minute, so erwärmt sich der Sensor nicht selbst
-      bme.setSampling(Adafruit_BME280::MODE_FORCED, Adafruit_BME280::SAMPLING_X1,
-                      Adafruit_BME280::SAMPLING_X1, Adafruit_BME280::SAMPLING_X1,
-                      Adafruit_BME280::FILTER_OFF);
-    }
+    if (bmeStarten()) bmeBus = bus;
   }
   i2cSensorBus();
-  Serial.println(bmeBus ? "BME280 gefunden" : "BME280 nicht gefunden");
+  Serial.println(temperaturSensorName());
 }
 
 void temperaturEinrichten() {
@@ -63,7 +81,7 @@ void temperaturEinrichten() {
   temperature = humidity = pressure = NAN;
   dsMisst = false;
   if (cfg.data_temperatur == 1) dht.begin();
-  if (cfg.data_temperatur == 2) bmeSuchen();
+  if (cfg.data_temperatur == 2 || cfg.data_temperatur == 4) bmeSuchen();
   if (cfg.data_temperatur == 3) {
     ds18b20.begin();
     ds18b20.setWaitForConversion(false);     // nicht 750 ms auf die Messung warten
@@ -76,16 +94,19 @@ void temperaturMessen() {
     temperature = dht.readTemperature();
   }
 
-  if (cfg.data_temperatur == 2) {
+  if (cfg.data_temperatur == 2 || cfg.data_temperatur == 4) {
     if (bmeBus == BME_BUS_KEINER) bmeSuchen();     // vielleicht inzwischen angeschlossen
     if (bmeBus != BME_BUS_KEINER) {
       bmeWaehleBus(bmeBus);
-      if (bme.takeForcedMeasurement()) {
+      temperature = humidity = pressure = NAN;
+      if (cfg.data_temperatur == 2 && bme.takeForcedMeasurement()) {
         temperature = bme.readTemperature();
         humidity = bme.readHumidity();
-        pressure = bme.readPressure() / 100.0F;
-      } else {
-        temperature = humidity = pressure = NAN;
+        pressure = druckMeereshoehe(bme.readPressure() / 100.0F);
+      }
+      if (cfg.data_temperatur == 4 && bmp.takeForcedMeasurement()) {
+        temperature = bmp.readTemperature();
+        pressure = druckMeereshoehe(bmp.readPressure() / 100.0F);
       }
       i2cSensorBus();
       if (isnan(temperature)) bmeBus = BME_BUS_KEINER;   // beim nächsten Mal neu suchen

@@ -59,6 +59,15 @@ void looprechnen() {
     delay(100);
   }
 
+  //****************************************************
+  // Drucksensor am ADS1115 (drucksensor.ino)
+  // Umgerechnet in den Abstand von oben, damit alles Weitere gleich bleibt
+  //****************************************************
+  if (cfg.data_zisterne_sensor == 4) {
+    float cm = messeWasserhoehe();
+    if (cm >= 0) neuerAbstand = max(0, (int)lroundf(cfg.data_abst_sen_boden - cm));
+  }
+
   //abstand = 80; //nur testweise wenn kein Sensor dran haengt
 
   // Fehlmessung: letzten gültigen Wert behalten

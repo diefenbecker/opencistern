@@ -110,6 +110,7 @@ String sensorName() {
   if (cfg.data_zisterne_sensor == 1) return F("HC-SR04");
   if (cfg.data_zisterne_sensor == 2) return F("VL53L0X");
   if (cfg.data_zisterne_sensor == 3) return F("VL53L1X");
+  if (cfg.data_zisterne_sensor == 4) return F("Drucksensor (ADS1115)");
   return F("keiner");
 }
 
@@ -141,8 +142,13 @@ void webHandleRoot() {
     inhalt += (int)volumen_max;
     inhalt += F(" Liter</p>");
   }
-  inhalt += F("<p>Abstand Sensor &ndash; Wasser: <b>");
-  inhalt += abstand;
+  if (cfg.data_zisterne_sensor == 4) {
+    inhalt += F("<p>Wasserh&ouml;he &uuml;ber der Sonde: <b>");
+    inhalt += isnan(wasserhoehe) ? String("--") : String(wasserhoehe, 0);
+  } else {
+    inhalt += F("<p>Abstand Sensor &ndash; Wasser: <b>");
+    inhalt += abstand;
+  }
   inhalt += F(" cm</b></p></div></div></div>");
 
   //*******************************
@@ -186,6 +192,9 @@ void webHandleRoot() {
   inhalt += F("</td></tr><tr><td>Hostname</td><td>");     inhalt += myHostname;
   inhalt += F("</td></tr><tr><td>MAC-Adresse</td><td>");  inhalt += macAdresse;
   inhalt += F("</td></tr><tr><td>Sensor</td><td>");       inhalt += sensorName();
+  if (cfg.data_zisterne_sensor == 4) {
+    inhalt += F("</td></tr><tr><td>Drucksensor</td><td>"); inhalt += druckSensorText();
+  }
   inhalt += F("</td></tr><tr><td>Spannung am ESP</td><td>"); inhalt += String(vcc, 2);
   inhalt += F(" V</td></tr><tr><td>WLAN-Signal</td><td>"); inhalt += WiFi.RSSI();
   inhalt += F(" dBm</td></tr><tr><td>Freier Heap</td><td>"); inhalt += ESP.getFreeHeap();
@@ -382,7 +391,15 @@ void webHandleConfig() {
     auswahlFeld(inhalt, "Abstands-Modus", "distance_mode_vl53l1x_form", cfg.data_distance_mode_vl53l1x, l1xModus, 2);
     wennEnde(inhalt);
 
-    inhalt += F("<div class='abschnitt'>Einbau</div><div class='grid2'>");
+    wahlFeld(inhalt, "zisterne_sensor_form", "4", cfg.data_zisterne_sensor == 4, "Drucksensor (Tauchsonde) am ADS1115", "D1 &rarr; SCL, D2 &rarr; SDA, I&sup2;C 0x48, Signal an A0. Die Spannung an A0 darf nicht h&ouml;her sein als die Versorgung des ADS1115.", false);
+    wennStart(inhalt, "zisterne_sensor_form=4");
+    zahlFeld(inhalt, "Spannung ohne Wasser", "druck_mv_leer_form", cfg.data_druck_mv_leer, "mV", "min='0' max='5999'");
+    zahlFeld(inhalt, "Spannung am Ende des Messbereichs", "druck_mv_voll_form", cfg.data_druck_mv_voll, "mV", "min='1' max='6000'");
+    zahlFeld(inhalt, "Messbereich", "druck_cm_form", cfg.data_druck_cm, "cm", "min='1' max='5000'");
+    wennEnde(inhalt);
+
+    inhalt += F("<div class='abschnitt'>Einbau</div>"
+                "<p class='info'>Beim Drucksensor beide Abst&auml;nde vom oberen Rand der Zisterne messen.</p><div class='grid2'>");
     zahlFeld(inhalt, "Abstand Sensor &ndash; Boden", "abst_sen_boden_form", cfg.data_abst_sen_boden, "cm", "min='0' max='9999'");
     zahlFeld(inhalt, "Abstand Sensor &ndash; max. Wasserstand", "abst_sen_max_form", cfg.data_abst_sen_max, "cm", "min='0' max='9999'");
     inhalt += F("</div>");
@@ -423,6 +440,10 @@ void webHandleConfig() {
     wahlFeld(inhalt, "temp_check_form", "1", cfg.data_temperatur == 1, "DHT22", "an GPIO 14 (D5), 10 k&#8486; von Daten gegen VCC", false);
     wahlFeld(inhalt, "temp_check_form", "2", cfg.data_temperatur == 2, "BME280", "Temperatur, Luftfeuchte und Luftdruck. I&sup2;C an D1/D2 oder D6/D7 mit 3,3 V, wird automatisch gesucht. Mit dem HC-SR04 nur an D6/D7.", false);
     wahlFeld(inhalt, "temp_check_form", "3", cfg.data_temperatur == 3, "DS18B20", "nur Temperatur, auch wasserdicht erh&auml;ltlich. An GPIO 14 (D5), 4,7 k&#8486; von Daten gegen 3,3 V", false);
+    wahlFeld(inhalt, "temp_check_form", "4", cfg.data_temperatur == 4, "BMP280", "Temperatur und Luftdruck, Anschluss wie BME280", false);
+    inhalt += F("<div class='grid2'>");
+    zahlFeld(inhalt, "H&ouml;he &uuml;ber dem Meer, rechnet den Luftdruck um (0 = aus)", "hoehe_nn_form", cfg.data_hoehe_nn, "m", "min='0' max='5000'");
+    inhalt += F("</div>");
     karteEnde(inhalt);
 
     //**********
@@ -441,7 +462,7 @@ void webHandleConfig() {
     textFeld(inhalt, "Liter (nur mit Literanzeige)", "mqtt_topic_liter_form", cfg.data_mqtt_liter_topic, sizeof(cfg.data_mqtt_liter_topic) - 1, "", "text");
     textFeld(inhalt, "Temperatur (nur mit Sensor)", "mqtt_topic_temperature_form", cfg.data_mqtt_temperature_topic, sizeof(cfg.data_mqtt_temperature_topic) - 1, "", "text");
     textFeld(inhalt, "Luftfeuchte (DHT22, BME280)", "mqtt_topic_humidity_form", cfg.data_mqtt_humidity_topic, sizeof(cfg.data_mqtt_humidity_topic) - 1, "", "text");
-    textFeld(inhalt, "Luftdruck (BME280)", "mqtt_topic_pressure_form", cfg.data_mqtt_pressure_topic, sizeof(cfg.data_mqtt_pressure_topic) - 1, "", "text");
+    textFeld(inhalt, "Luftdruck (BME280, BMP280)", "mqtt_topic_pressure_form", cfg.data_mqtt_pressure_topic, sizeof(cfg.data_mqtt_pressure_topic) - 1, "", "text");
     inhalt += F("</div><div style='margin-top:14px'><label class='sw'><input type='checkbox' name='ha_form'");
     if (haAn()) inhalt += F(" checked");
     inhalt += F("><span></span>In Home Assistant automatisch anlegen</label></div>"
@@ -599,6 +620,8 @@ void webHandleConfigSave() {
     if (server.arg("temp_check_form") == "1") cfg.data_temperatur = 1;
     if (server.arg("temp_check_form") == "2") cfg.data_temperatur = 2;
     if (server.arg("temp_check_form") == "3") cfg.data_temperatur = 3;
+    if (server.arg("temp_check_form") == "4") cfg.data_temperatur = 4;
+    if (server.hasArg("hoehe_nn_form")) cfg.data_hoehe_nn = begrenze(server.arg("hoehe_nn_form").toInt(), 0, 5000);
 
     //************************************************************
     //MQTT
@@ -624,7 +647,12 @@ void webHandleConfigSave() {
     //Sensortyp und Name
     //************************************************************
     String sensor = server.arg("zisterne_sensor_form");
-    if (sensor == "1" || sensor == "2" || sensor == "3") cfg.data_zisterne_sensor = sensor.toInt();
+    if (sensor == "1" || sensor == "2" || sensor == "3" || sensor == "4") cfg.data_zisterne_sensor = sensor.toInt();
+    if (server.hasArg("druck_mv_leer_form") && server.hasArg("druck_mv_voll_form")) {
+      cfg.data_druck_mv_leer = begrenze(server.arg("druck_mv_leer_form").toInt(), 0, 5999);
+      cfg.data_druck_mv_voll = begrenze(server.arg("druck_mv_voll_form").toInt(), cfg.data_druck_mv_leer + 1, 6000);
+    }
+    if (server.hasArg("druck_cm_form")) cfg.data_druck_cm = begrenze(server.arg("druck_cm_form").toInt(), 1, 5000);
     kopiereArg("sensorname_form", cfg.data_sensorname, sizeof(cfg.data_sensorname));
     if (server.hasArg("distance_mode_vl53l1x_form")) cfg.data_distance_mode_vl53l1x = begrenze(server.arg("distance_mode_vl53l1x_form").toInt(), 0, 1);
     if (server.hasArg("distance_mode_vl53l0x_form")) cfg.data_distance_mode_vl53l0x = begrenze(server.arg("distance_mode_vl53l0x_form").toInt(), 0, 1);
@@ -707,6 +735,12 @@ void webHandleJSON() {
   inhalt += ",\"Abstand\":\"";
   inhalt += abstand;
   inhalt += "\"";
+
+  if (cfg.data_zisterne_sensor == 4 && !isnan(wasserhoehe)) {
+    inhalt += ",\"Fuellhoehe\":\"";
+    inhalt += String(wasserhoehe, 0);
+    inhalt += "\"";
+  }
 
   if (cfg.data_anzeige_liter_check == 1) {
     inhalt += ",\"Liter\":\"";

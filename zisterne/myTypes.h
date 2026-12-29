@@ -116,8 +116,16 @@ typedef struct {
   //Home Assistant (MQTT Discovery): 1 = aus, alles andere = an
   int data_ha_aus;
 
-  //Luftdruck (nur BME280)
+  //Luftdruck (BME280, BMP280)
   char data_mqtt_pressure_topic[51];
+
+  //Drucksensor am ADS1115 (Sensortyp 4)
+  int data_druck_mv_leer;   //Spannung ohne Wasser in mV
+  int data_druck_mv_voll;   //Spannung am Ende des Messbereichs in mV
+  int data_druck_cm;        //Messbereich in cm
+
+  //Hoehe ueber dem Meer in m fuer den Luftdruck, 0 = nicht umrechnen
+  int data_hoehe_nn;
   
 } configData_t;
 
